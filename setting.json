@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "encoding": "UTF-8",
+  "serial": {
+    "portName": "/dev/tty.usbserial-0001",
+    "baudRate": 115200,
+    "dataBits": 8,
+    "parity": "None",
+    "stopBits": 1,
+    "flowControl": "None"
+  },
+  "receive": {
+    "showHex": false,
+    "showTimestamp": true,
+    "autoWrap": true,
+    "showSendEcho": true
+  },
+  "send": {
+    "sendHex": false,
+    "newline": "CRLF",
+    "autoSend": false,
+    "autoSendIntervalMs": 1000
+  },
+  "log": {
+    "saveToFile": false,
+    "logPath": "uart-log.txt"
+  }
+}

@@ -1,0 +1,8 @@
+<RCC>
+  <qresource prefix="/doc">
+    <file alias="help.md">README.md</file>
+  </qresource>
+  <qresource prefix="/icons">
+    <file alias="uart-assistant.png">resources/uart-assistant.png</file>
+  </qresource>
+</RCC>
