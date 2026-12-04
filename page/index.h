@@ -2,11 +2,13 @@
 #define INDEX_H
 
 #include <QWidget>
+#include <QHash>
 #include <QJsonObject>
 #include <QStringList>
 
 class QCheckBox;
 class QComboBox;
+class QGroupBox;
 class QPlainTextEdit;
 class QPushButton;
 class QSerialPort;
@@ -43,6 +45,7 @@ private:
     QComboBox *m_parityCombo = nullptr;
     QComboBox *m_stopBitsCombo = nullptr;
     QComboBox *m_flowControlCombo = nullptr;
+    QGroupBox *m_receiveGroup = nullptr;
     QPushButton *m_openButton = nullptr;
     QPushButton *m_sendButton = nullptr;
     QPushButton *m_refreshButton = nullptr;
@@ -55,9 +58,13 @@ private:
     QLabel *m_connectionStatusLabel = nullptr;
     int m_detectedPortCount = 0;
     QStringList m_detectedPortNames;
+    QString m_receivePortName;
+    QHash<QString, QString> m_receiveHistory;
     bool m_loadingConfig = false;
 
     void refreshPorts();
+    void finishPortSelection();
+    void closeSerialPort();
     void toggleSerialPort();
     void receiveData();
     void sendData();

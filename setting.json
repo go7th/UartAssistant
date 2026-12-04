@@ -14,14 +14,14 @@
         "autoSend": false,
         "autoSendIntervalMs": 1000,
         "newline": "CRLF",
-        "sendHex": false
+        "sendHex": true
     },
     "serial": {
         "baudRate": 115200,
         "dataBits": 8,
         "flowControl": "None",
         "parity": "None",
-        "portName": "/dev/tty.usbserial-0001",
+        "portName": "COM5",
         "stopBits": 1
     },
     "version": 1

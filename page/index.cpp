@@ -11,12 +11,15 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSerialPort>
 #include <QSerialPortInfo>
+#include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTextCursor>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -92,9 +95,10 @@ IndexPage::IndexPage(QWidget *parent)
     portRow->setSpacing(10);
     m_portCombo = new QComboBox(connectionContent);
     m_portCombo->setEditable(true);
+    m_portCombo->setInsertPolicy(QComboBox::NoInsert);
+    m_portCombo->lineEdit()->setPlaceholderText(tr("选择或输入端口"));
     m_portCombo->setFixedWidth(320);
     m_refreshButton = new QPushButton(tr("刷新设备"), connectionContent);
-    m_refreshButton->setFixedWidth(100);
     m_baudCombo = new QComboBox(connectionContent);
     m_baudCombo->setEditable(true);
     m_baudCombo->addItems({"9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"});
@@ -152,23 +156,23 @@ IndexPage::IndexPage(QWidget *parent)
     });
     root->addWidget(connectionCard);
 
-    auto *receiveGroup = new QGroupBox(tr("接收区"), this);
-    auto *receiveLayout = new QVBoxLayout(receiveGroup);
-    m_receiveView = new QPlainTextEdit(receiveGroup);
+    m_receiveGroup = new QGroupBox(tr("接收区 · 未选择端口"), this);
+    auto *receiveLayout = new QVBoxLayout(m_receiveGroup);
+    m_receiveView = new QPlainTextEdit(m_receiveGroup);
     m_receiveView->setReadOnly(true);
     m_receiveView->setPlaceholderText(tr("串口接收到的数据会显示在这里"));
     m_receiveView->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     m_receiveView->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     auto *receiveActions = new QHBoxLayout;
-    m_statusLabel = new QLabel(tr("串口未打开"), receiveGroup);
+    m_statusLabel = new QLabel(tr("串口未打开"), m_receiveGroup);
     m_statusLabel->setObjectName(QStringLiteral("connectionStatus"));
-    m_clearButton = new QPushButton(tr("清空接收区"), receiveGroup);
+    m_clearButton = new QPushButton(tr("清空接收区"), m_receiveGroup);
     receiveActions->addWidget(m_statusLabel);
     receiveActions->addStretch();
     receiveActions->addWidget(m_clearButton);
     receiveLayout->addWidget(m_receiveView, 1);
     receiveLayout->addLayout(receiveActions);
-    root->addWidget(receiveGroup, 1);
+    root->addWidget(m_receiveGroup, 1);
 
     auto *sendGroup = new QGroupBox(tr("发送区"), this);
     auto *sendLayout = new QVBoxLayout(sendGroup);
@@ -208,6 +212,8 @@ IndexPage::IndexPage(QWidget *parent)
         setSendStatus(tr("串口通信异常，请检查设备连接"), true);
     });
     connect(m_autoSendTimer, &QTimer::timeout, this, &IndexPage::sendData);
+    connect(m_portCombo, &QComboBox::activated, this, &IndexPage::finishPortSelection);
+    connect(m_portCombo->lineEdit(), &QLineEdit::editingFinished, this, &IndexPage::finishPortSelection);
     connect(m_portCombo, &QComboBox::currentTextChanged, this, [this](){ updateConfigFromUi(); });
     connect(m_baudCombo, &QComboBox::currentTextChanged, this, [this](){ updateConfigFromUi(); });
     connect(m_dataBitsCombo, &QComboBox::currentTextChanged, this, [this](){ updateConfigFromUi(); });
@@ -234,10 +240,15 @@ void IndexPage::setConfig(const QJsonObject &config)
     const QJsonObject send = config.value("send").toObject();
     const QJsonObject receive = config.value("receive").toObject();
 
-    const QString configuredPort = serial.value("portName").toString();
-    if (!configuredPort.isEmpty() && m_portCombo->findText(configuredPort) < 0)
-        m_portCombo->addItem(configuredPort);
-    m_portCombo->setCurrentText(configuredPort);
+    const QString previousPort = m_portCombo->currentText().trimmed();
+    const QString configuredPort = serial.value("portName").toString().trimmed();
+    const int configuredIndex = m_detectedPortNames.indexOf(configuredPort);
+    if (configuredIndex >= 0 || !m_detectedPortNames.isEmpty())
+        m_portCombo->setCurrentIndex(qMax(0, configuredIndex));
+    else
+        m_portCombo->setEditText(configuredPort);
+    if (previousPort != m_portCombo->currentText().trimmed())
+        finishPortSelection();
     m_baudCombo->setCurrentText(QString::number(serial.value("baudRate").toInt(115200)));
     m_dataBitsCombo->setCurrentText(QString::number(serial.value("dataBits").toInt(8)));
     m_parityCombo->setCurrentText(serial.value("parity").toString("None"));
@@ -265,7 +276,9 @@ QJsonObject IndexPage::config() const
 
 void IndexPage::refreshPorts()
 {
-    const QString current = m_portCombo->currentText();
+    const QSignalBlocker blocker(m_portCombo);
+    const QString current = m_portCombo->currentText().trimmed();
+    const bool wasDetected = m_detectedPortNames.contains(current);
     m_portCombo->clear();
     const auto ports = QSerialPortInfo::availablePorts();
     m_detectedPortCount = ports.size();
@@ -278,16 +291,30 @@ void IndexPage::refreshPorts()
                                     : QStringLiteral("%1\n%2").arg(port.description(), port.systemLocation());
         m_portCombo->setItemData(m_portCombo->count() - 1, details, Qt::ToolTipRole);
     }
-    if (!current.isEmpty() && m_portCombo->findText(current) < 0) {
-        m_portCombo->addItem(current);
-        m_portCombo->setItemData(m_portCombo->count() - 1,
-                                 tr("配置中保留的端口；当前系统扫描未检测到它"), Qt::ToolTipRole);
+    const int currentIndex = m_detectedPortNames.indexOf(current);
+    if (currentIndex >= 0)
+        m_portCombo->setCurrentIndex(currentIndex);
+    else if (m_serialPort->isOpen() || (!wasDetected && !current.isEmpty()))
+        m_portCombo->setEditText(current);
+    else
+        m_portCombo->setCurrentIndex(m_detectedPortNames.isEmpty() ? -1 : 0);
+
+    const QString selectedPort = m_portCombo->currentText().trimmed();
+    if (selectedPort != m_receivePortName) {
+        if (!m_receivePortName.isEmpty())
+            m_receiveHistory.insert(m_receivePortName, m_receiveView->toPlainText());
+        m_receivePortName = selectedPort;
+        m_receiveGroup->setTitle(selectedPort.isEmpty()
+                                     ? tr("接收区 · 未选择端口")
+                                     : tr("接收区 · %1").arg(selectedPort));
+        m_receiveView->setPlainText(m_receiveHistory.value(selectedPort));
+        m_receiveView->moveCursor(QTextCursor::End);
     }
-    m_portCombo->setCurrentText(current);
+
     if (!m_serialPort->isOpen()) {
         if (m_detectedPortCount == 0) {
             setConnectionStatus(tr("未发现串口"), false);
-            m_connectionStatusLabel->setToolTip(tr("系统当前没有枚举到串口端口。"));
+            m_connectionStatusLabel->setToolTip(tr("系统当前没有枚举到串口端口。插入设备后，请点击刷新设备。"));
         } else {
             setConnectionStatus(tr("未连接 · 系统端口 %1 个").arg(m_detectedPortCount), false);
             QStringList details;
@@ -303,27 +330,37 @@ void IndexPage::refreshPorts()
     }
 }
 
+void IndexPage::finishPortSelection()
+{
+    if (m_serialPort->isOpen() && m_serialPort->portName() != m_portCombo->currentText().trimmed())
+        closeSerialPort();
+    refreshPorts();
+}
+
+void IndexPage::closeSerialPort()
+{
+    m_autoSendTimer->stop();
+    m_serialPort->close();
+    m_openButton->setText(tr("打开串口"));
+    m_statusLabel->setText(tr("串口未打开"));
+    m_sendButton->setEnabled(false);
+    setSendStatus(tr("串口已关闭，请先打开串口"));
+}
+
 void IndexPage::toggleSerialPort()
 {
     if (m_serialPort->isOpen()) {
-        m_serialPort->close();
-        m_autoSendTimer->stop();
-        m_openButton->setText(tr("打开串口"));
-        m_statusLabel->setText(tr("串口未打开"));
-        m_sendButton->setEnabled(false);
-        setSendStatus(tr("串口已关闭，请先打开串口"));
-        if (m_detectedPortCount == 0) {
-            setConnectionStatus(tr("未发现串口"), false);
-            m_connectionStatusLabel->setToolTip(tr("系统当前没有枚举到串口端口。"));
-        } else {
-            setConnectionStatus(tr("未连接 · 系统端口 %1 个").arg(m_detectedPortCount), false);
-            m_connectionStatusLabel->setToolTip(tr("系统枚举到的串口端口：\n%1")
-                                                    .arg(m_detectedPortNames.join(QStringLiteral("\n"))));
-        }
+        closeSerialPort();
+        refreshPorts();
         return;
     }
 
-    m_serialPort->setPortName(m_portCombo->currentText().trimmed());
+    const QString portName = m_portCombo->currentText().trimmed();
+    if (portName.isEmpty()) {
+        m_statusLabel->setText(tr("请选择或输入串口。插入设备后可点击刷新设备。"));
+        return;
+    }
+    m_serialPort->setPortName(portName);
     m_serialPort->setBaudRate(m_baudCombo->currentText().toInt());
     m_serialPort->setDataBits(static_cast<QSerialPort::DataBits>(m_dataBitsCombo->currentText().toInt()));
 
