@@ -29,6 +29,7 @@ private:
     QJsonObject m_config;
     QPointer<QDialog> m_helpDialog;
     QPointer<QDialog> m_settingDialog;
+    QPointer<QDialog> m_importNotice;
     IndexPage *m_index = nullptr;
     QTimer *m_configSaveTimer = nullptr;
     bool m_configSaveWarningShown = false;
@@ -37,5 +38,6 @@ private:
     QString configFilePath() const;
     void scheduleConfigSave();
     bool saveConfigToFile(QString *error = nullptr);
+    void showImportNotice(const QString &title, const QString &message, bool error);
 };
 #endif // MAINWINDOW_H

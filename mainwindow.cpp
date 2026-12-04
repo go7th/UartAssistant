@@ -12,7 +12,7 @@
 #include <QJsonParseError>
 #include <QLabel>
 #include <QMessageBox>
-#include <QPixmap>
+#include <QDialogButtonBox>
 #include <QSaveFile>
 #include <QStatusBar>
 #include <QTextBrowser>
@@ -222,9 +222,10 @@ bool MainWindow::saveConfigToFile(QString *error)
 
 void MainWindow::importConfigFromFile(const QString &filePath)
 {
+    qInfo() << "[import] selected file:" << filePath;
     QFile file(filePath);
     if (!file.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(this, tr("导入失败"), tr("无法打开文件：%1").arg(file.errorString()));
+        showImportNotice(tr("导入失败"), tr("无法打开文件：%1").arg(file.errorString()), true);
         return;
     }
 
@@ -232,11 +233,12 @@ void MainWindow::importConfigFromFile(const QString &filePath)
     const QByteArray contents = file.readAll();
     file.close();
     const QJsonDocument document = QJsonDocument::fromJson(contents, &error);
+    qInfo() << "[import] bytes:" << contents.size() << "parse error:" << error.errorString();
     if (error.error != QJsonParseError::NoError || !document.isObject()) {
         const QString reason = error.error == QJsonParseError::NoError
                                    ? tr("JSON 顶层必须是对象")
                                    : tr("JSON 语法错误（位置 %1）：%2").arg(error.offset).arg(error.errorString());
-        QMessageBox::warning(this, tr("导入失败"), reason);
+        showImportNotice(tr("导入失败"), reason, true);
         return;
     }
 
@@ -247,17 +249,44 @@ void MainWindow::importConfigFromFile(const QString &filePath)
 
     QString saveError;
     if (!saveConfigToFile(&saveError)) {
-        QMessageBox::warning(this, tr("保存失败"),
-                             tr("配置已加载到当前运行状态，但未能写回 setting.json：%1").arg(saveError));
+        showImportNotice(tr("保存失败"),
+                         tr("配置已加载到当前运行状态，但未能写回 setting.json：%1").arg(saveError), true);
         return;
     }
     m_configSaveWarningShown = false;
 
-    QMessageBox messageBox(this);
-    messageBox.setWindowTitle(tr("导入完成"));
-    messageBox.setText(tr("配置已加载，并保存到项目 setting.json。"));
-    messageBox.setIconPixmap(QPixmap(QStringLiteral(":/icons/uart-assistant.png"))
-                                 .scaled(64, 64, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-    messageBox.setStandardButtons(QMessageBox::Ok);
-    messageBox.exec();
+    qInfo() << "[import] config saved to:" << configFilePath();
+    showImportNotice(tr("导入完成"), tr("配置已加载，并保存到项目 setting.json。"), false);
+}
+
+void MainWindow::showImportNotice(const QString &title, const QString &message, bool error)
+{
+    if (m_importNotice)
+        m_importNotice->close();
+
+    auto *notice = new QDialog(this);
+    m_importNotice = notice;
+    notice->setAttribute(Qt::WA_DeleteOnClose);
+    notice->setWindowTitle(title);
+    notice->setWindowModality(Qt::NonModal);
+    notice->resize(440, 170);
+
+    auto *layout = new QVBoxLayout(notice);
+    layout->setContentsMargins(24, 20, 24, 16);
+    layout->setSpacing(18);
+    auto *textLabel = new QLabel(message, notice);
+    textLabel->setWordWrap(true);
+    textLabel->setAlignment(Qt::AlignCenter);
+    textLabel->setStyleSheet(error
+                                 ? QStringLiteral("QLabel { color: #b42318; font-size: 14pt; }")
+                                 : QStringLiteral("QLabel { color: #263a52; font-size: 14pt; }"));
+    layout->addWidget(textLabel, 1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok, notice);
+    connect(buttons, &QDialogButtonBox::accepted, notice, &QDialog::close);
+    layout->addWidget(buttons, 0, Qt::AlignRight);
+
+    notice->show();
+    notice->raise();
+    notice->activateWindow();
+    qInfo() << "[import] notice shown:" << title << "visible:" << notice->isVisible();
 }
