@@ -13,12 +13,17 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QDialogButtonBox>
+#include <QFrame>
+#include <QGuiApplication>
 #include <QSaveFile>
+#include <QScreen>
+#include <QScrollArea>
 #include <QStatusBar>
 #include <QTextBrowser>
 #include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QtMath>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -27,7 +32,13 @@ MainWindow::MainWindow(QWidget *parent)
     ui->setupUi(this);
     setWindowTitle(tr("UartAssistant - 串口助手"));
     setWindowIcon(QIcon(QStringLiteral(":/icons/uart-assistant.png")));
-    resize(1080, 760);
+    if (QScreen *screen = QGuiApplication::primaryScreen()) {
+        const QRect available = screen->availableGeometry();
+        resize(qMin(1080, qRound(available.width() * 0.9)),
+               qMin(760, qRound(available.height() * 0.88)));
+    } else {
+        resize(1080, 760);
+    }
     loadDefaultConfig();
     m_configSaveTimer = new QTimer(this);
     m_configSaveTimer->setSingleShot(true);
@@ -46,8 +57,15 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
-    m_index = new IndexPage(this);
-    setCentralWidget(m_index);
+    auto *pageScroll = new QScrollArea(this);
+    pageScroll->setObjectName(QStringLiteral("pageScroll"));
+    pageScroll->setWidgetResizable(true);
+    pageScroll->setFrameShape(QFrame::NoFrame);
+    pageScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    pageScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_index = new IndexPage;
+    pageScroll->setWidget(m_index);
+    setCentralWidget(pageScroll);
     m_index->setConfig(m_config);
     connect(m_index, &IndexPage::configChanged, this, [this](const QJsonObject &config){
         m_config = config;
